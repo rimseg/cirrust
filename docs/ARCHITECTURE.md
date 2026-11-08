@@ -108,6 +108,7 @@ Args below omit the injected `AppHandle` / `State` handles. **48 commands.**
   handler, the tray, close-to-tray, the single-instance D-Bus guard, the media
   HTTP server, and the sync engine. Sets WebKit/GTK env workarounds
   (`GTK_CSD=0`, `GDK_BACKEND=x11` on Wayland, `WEBKIT_DISABLE_DMABUF_RENDERER=1`).
+- `picker.rs` — folder picker: XDG desktop portal first, GTK dialog as fallback.
 - `auth.rs` — Login Flow v2 + manual app-password login (Nextcloud/ownCloud); OS
   keyring (KWallet/Secret Service) storage; session restore.
 - `config.rs` — persistent non-secret JSON config (accounts, sync folders, pause,

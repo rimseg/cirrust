@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { open } from "@tauri-apps/plugin-dialog";
 import { storeToRefs } from "pinia";
 import { homeDir } from "@tauri-apps/api/path";
 import { account, files, sync } from "../api";
+import { pickFolder } from "../utils/pickFolder";
 import type {
   Account,
   AccountInfo,
@@ -194,8 +194,8 @@ function saveIgnore() {
 }
 
 async function pickLocal() {
-  const dir = await open({ directory: true, multiple: false });
-  if (typeof dir === "string") {
+  const dir = await pickFolder("Choose a folder to sync");
+  if (dir) {
     localPath.value = dir;
     if (!remotePath.value) remotePath.value = "/" + (dir.split("/").pop() ?? "");
   }
@@ -300,8 +300,8 @@ async function openSyncTarget(entry: FileEntry) {
 }
 
 async function pickSyncTargetLocal() {
-  const dir = await open({ directory: true, multiple: false });
-  if (typeof dir === "string" && syncTarget.value) syncTarget.value.local = dir;
+  const dir = await pickFolder("Choose where to keep this folder");
+  if (dir && syncTarget.value) syncTarget.value.local = dir;
 }
 
 async function startRemoteSync() {

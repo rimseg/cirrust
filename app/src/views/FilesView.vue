@@ -8,6 +8,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { FileEntry } from "../api/types";
 import { formatDate, formatSize, isAudio, previewKind } from "../utils/format";
 import { downloadOrReveal } from "../utils/download";
+import { pickFolder } from "../utils/pickFolder";
 import FilePreview from "../components/FilePreview.vue";
 import ShareDialog from "../components/ShareDialog.vue";
 import { usePlayerStore } from "../stores/player";
@@ -543,8 +544,8 @@ async function bulkDownload() {
   const paths = new Set(selected.value);
   const targets = [...allEntries()].filter((e) => paths.has(e.path) && !e.isDir);
   if (targets.length === 0) return;
-  const dir = await open({ directory: true, multiple: false, title: "Download into…" });
-  if (typeof dir !== "string") return;
+  const dir = await pickFolder("Download into…");
+  if (!dir) return;
   busy.value = true;
   try {
     for (const e of targets) await files.download(e.path, `${dir}/${e.name}`);

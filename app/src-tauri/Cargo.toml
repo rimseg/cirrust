@@ -58,6 +58,10 @@ keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 # Session D-Bus service consumed by the Plasma widget
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
+# Native folder picker through the XDG desktop portal (see src/picker.rs)
+ashpd = { version = "0.11", default-features = false, features = ["tokio"] }
+raw-window-handle = "0.6"
+
 # Sync engine: local filesystem watching + tree walking
 notify = "6"
 walkdir = "2"

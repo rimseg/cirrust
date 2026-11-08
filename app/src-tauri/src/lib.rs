@@ -7,6 +7,7 @@ mod error;
 mod files;
 mod media;
 mod mediahttp;
+mod picker;
 mod pim;
 mod sharing;
 #[cfg(target_os = "linux")]
@@ -55,7 +56,8 @@ pub fn run() {
     // decoration. On Wayland GTK forces CSD and KWin can't override it, so run
     // the webview on XWayland where KWin draws the server-side title bar;
     // GTK_CSD=0 disables GTK's own. (Music playback stalling was a separate
-    // bug, not caused by this.) Both must be set before GTK inits.
+    // bug, not caused by this.) Both must be set before GTK inits. Folder
+    // pickers are unaffected: they go through the desktop portal (`picker.rs`).
     if std::env::var_os("GTK_CSD").is_none() {
         std::env::set_var("GTK_CSD", "0");
     }
@@ -98,6 +100,7 @@ pub fn run() {
         ))
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
+            picker::pick_folder,
             auth::auth_start_login,
             auth::auth_poll_login,
             auth::auth_add_manual,

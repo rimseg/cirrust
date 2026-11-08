@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.2 — 2026-11-08
+
+- **Security: updated the TLS libraries behind every server connection.**
+  `rustls` 0.23.46 and `rustls-webpki` 0.103.16 fix certificate verification
+  that could accept distrusted intermediates, TLS 1.3 handshake messages being
+  accepted across encryption levels, and a downgrade of later connections to
+  classical key exchange.
+- **Security: current WebKitGTK and GStreamer in the AppImage.** Both are
+  bundled at build time and handle the files Cirrust previews, so this rebuild
+  picks up the security fixes the build image has received since 0.2.1.
+- **Updated Vue and the frontend build tools** (Vue 3.5.45, Vite 6.4.5,
+  PostCSS 8.5.32) past their published advisories. No visible change.
+- **Folder pickers now use your desktop's own dialog.** Choosing a folder to
+  sync or download into opens the native Wayland picker through the desktop
+  portal (KDE's on Plasma, GNOME's on GNOME) instead of a GTK dialog running
+  on XWayland. Systems without a portal keep the GTK picker.
+
 ## 0.2.1 — 2026-07-26
 
 - **The transfer speed is honest now.** Resumed downloads counted their

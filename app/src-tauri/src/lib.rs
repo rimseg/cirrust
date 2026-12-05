@@ -5,6 +5,7 @@ mod config;
 mod dashboard;
 mod error;
 mod files;
+mod launch;
 mod media;
 mod mediahttp;
 mod picker;
@@ -58,6 +59,9 @@ pub fn run() {
     // GTK_CSD=0 disables GTK's own. (Music playback stalling was a separate
     // bug, not caused by this.) Both must be set before GTK inits. Folder
     // pickers are unaffected: they go through the desktop portal (`picker.rs`).
+    // Programs we launch get the environment from before these overrides
+    // (`launch.rs`).
+    launch::remember_startup_env();
     if std::env::var_os("GTK_CSD").is_none() {
         std::env::set_var("GTK_CSD", "0");
     }
@@ -101,6 +105,7 @@ pub fn run() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             picker::pick_folder,
+            launch::open_in_browser,
             auth::auth_start_login,
             auth::auth_poll_login,
             auth::auth_add_manual,

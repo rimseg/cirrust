@@ -28,7 +28,7 @@ fn local_path(uri: &Url) -> Option<String> {
 /// windows can be named without extra Wayland plumbing; the app runs on
 /// XWayland unless `GDK_BACKEND` is overridden, and no parent is merely less
 /// tidy, not broken.
-fn portal_parent(window: &WebviewWindow) -> Option<WindowIdentifier> {
+pub(crate) fn portal_parent(window: &WebviewWindow) -> Option<WindowIdentifier> {
     match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Xlib(handle) => Some(WindowIdentifier::from_xid(handle.window)),
         _ => None,

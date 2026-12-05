@@ -2,12 +2,13 @@
 import { ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useAuthStore } from "../stores/auth";
 import type { ServerKind } from "../api/types";
 import { Globe, KeyRound, ChevronLeft } from "lucide-vue-next";
 
 const authStore = useAuthStore();
-const { status, error, accounts } = storeToRefs(authStore);
+const { status, error, accounts, loginUrl } = storeToRefs(authStore);
 const router = useRouter();
 
 // This screen is also reached as "Add account", so allow going back if we
@@ -20,6 +21,15 @@ const mode = ref<"browser" | "manual">("browser");
 const server = ref("");
 function connectBrowser() {
   if (server.value.trim()) authStore.login(server.value.trim());
+}
+
+// For when the browser doesn't open: the user can paste the link themselves.
+const copied = ref(false);
+async function copyLoginLink() {
+  if (!loginUrl.value) return;
+  await writeText(loginUrl.value);
+  copied.value = true;
+  setTimeout(() => (copied.value = false), 1500);
 }
 
 // Manual app password (Nextcloud OR ownCloud)
@@ -113,8 +123,14 @@ watch(
           <span v-else>Connect</span>
         </button>
         <p v-if="status === 'polling'" class="text-center text-xs text-ink-soft">
-          A browser window opened — approve the login, then return here.
-          <button type="button" class="ml-1 underline" @click="authStore.stopPolling()">Cancel</button>
+          Approve the login in your browser, then return here.
+          <span class="mt-1 block">
+            <button type="button" class="underline" @click="copyLoginLink">
+              {{ copied ? "Copied" : "Copy link" }}
+            </button>
+            ·
+            <button type="button" class="underline" @click="authStore.stopPolling()">Cancel</button>
+          </span>
         </p>
       </form>
 

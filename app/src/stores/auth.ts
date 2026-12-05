@@ -1,8 +1,7 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { auth } from "../api";
-import type { Account, ServerKind } from "../api/types";
+import { auth, desktop } from "../api";
+import type { Account, LoginFlowInit, ServerKind } from "../api/types";
 
 export const useAuthStore = defineStore("auth", () => {
   /** The account currently being browsed (Files/Overview/Trash). */
@@ -11,6 +10,8 @@ export const useAuthStore = defineStore("auth", () => {
   const accounts = ref<Account[]>([]);
   const status = ref<"idle" | "waiting" | "polling">("idle");
   const error = ref<string | null>(null);
+  /** The Login Flow page, kept so it can be copied if the browser doesn't open. */
+  const loginUrl = ref<string | null>(null);
 
   let pollTimer: number | null = null;
 
@@ -20,6 +21,7 @@ export const useAuthStore = defineStore("auth", () => {
       pollTimer = null;
     }
     status.value = "idle";
+    loginUrl.value = null;
   }
 
   /** Load accounts + active account restored by the backend at startup. */
@@ -37,26 +39,38 @@ export const useAuthStore = defineStore("auth", () => {
   async function login(serverUrl: string) {
     error.value = null;
     stopPolling();
+    let init: LoginFlowInit;
     try {
-      const init = await auth.startLogin(serverUrl);
-      await openUrl(init.loginUrl);
-      status.value = "polling";
-
-      pollTimer = window.setInterval(async () => {
-        try {
-          const acc = await auth.pollLogin(init.pollEndpoint, init.pollToken);
-          if (acc) {
-            stopPolling();
-            await refresh();
-          }
-        } catch (e) {
-          error.value = errMessage(e);
-          stopPolling();
-        }
-      }, 2000);
+      init = await auth.startLogin(serverUrl);
     } catch (e) {
       error.value = errMessage(e);
-      status.value = "idle";
+      return;
+    }
+    const { loginUrl: url, pollEndpoint, pollToken } = init;
+    loginUrl.value = url;
+    status.value = "polling";
+
+    pollTimer = window.setInterval(async () => {
+      try {
+        const acc = await auth.pollLogin(pollEndpoint, pollToken);
+        if (acc) {
+          stopPolling();
+          await refresh();
+        }
+      } catch (e) {
+        error.value = errMessage(e);
+        stopPolling();
+      }
+    }, 2000);
+
+    // Polling already runs, so the login still completes if the user opens
+    // the copied link themselves.
+    try {
+      await desktop.openInBrowser(url);
+    } catch (e) {
+      if (loginUrl.value === url) {
+        error.value = `Couldn't open your browser (${errMessage(e)}). Copy the link and open it yourself.`;
+      }
     }
   }
 
@@ -101,6 +115,7 @@ export const useAuthStore = defineStore("auth", () => {
     accounts,
     status,
     error,
+    loginUrl,
     refresh,
     login,
     addManual,

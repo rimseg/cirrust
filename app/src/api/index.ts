@@ -45,6 +45,11 @@ export const auth = {
   removeAccount: (accountId: string) => invoke<void>("auth_remove_account", { accountId }),
 };
 
+export const desktop = {
+  /** Open an http(s) link in the user's browser (see `launch.rs`). */
+  openInBrowser: (url: string) => invoke<void>("open_in_browser", { url }),
+};
+
 export const files = {
   list: (path: string) => invoke<FileEntry[]>("files_list", { path }),
   /** Recursively search names under `scope` ("/" = whole account). */

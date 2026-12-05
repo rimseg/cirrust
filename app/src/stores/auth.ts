@@ -60,16 +60,25 @@ export const useAuthStore = defineStore("auth", () => {
     }
   }
 
-  /** Connect a Nextcloud or ownCloud account with an app password. */
+  /**
+   * Connect a Nextcloud or ownCloud account with an app password. Resolves to
+   * whether it connected; when it didn't, the reason is in `error`.
+   */
   async function addManual(
     serverUrl: string,
     username: string,
     password: string,
     kind: ServerKind,
-  ) {
+  ): Promise<boolean> {
     error.value = null;
-    await auth.addManual(serverUrl, username, password, kind);
+    try {
+      await auth.addManual(serverUrl, username, password, kind);
+    } catch (e) {
+      error.value = errMessage(e);
+      return false;
+    }
     await refresh();
+    return true;
   }
 
   async function setActive(accountId: string) {

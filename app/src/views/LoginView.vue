@@ -33,8 +33,8 @@ async function connectManual() {
   if (!mServer.value.trim() || !mUser.value.trim() || !mPass.value) return;
   busy.value = true;
   try {
-    await authStore.addManual(mServer.value.trim(), mUser.value.trim(), mPass.value, mKind.value);
-    router.push({ name: "overview" });
+    const ok = await authStore.addManual(mServer.value.trim(), mUser.value.trim(), mPass.value, mKind.value);
+    if (ok) router.push({ name: "overview" });
   } finally {
     busy.value = false;
   }

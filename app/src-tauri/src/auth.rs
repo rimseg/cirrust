@@ -11,6 +11,7 @@ use crate::state::{AppState, Session};
 use crate::webdav::WebDavClient;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
+use url::Url;
 
 /// Sent as the User-Agent; the server shows this as the app-password device name.
 pub const DEVICE_NAME: &str = "Cirrust";
@@ -92,21 +93,120 @@ fn persist_account(app: &AppHandle, account: &Account) -> AppResult<()> {
     cfg.save(app)
 }
 
-fn normalize_server_url(input: &str) -> String {
-    let trimmed = input.trim().trim_end_matches('/');
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        trimmed.to_string()
-    } else {
-        format!("https://{trimmed}")
-    }
-}
-
 fn http_client() -> AppResult<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .user_agent(DEVICE_NAME)
         .connect_timeout(std::time::Duration::from_secs(10))
         .read_timeout(std::time::Duration::from_secs(30))
         .build()?)
+}
+
+// ---------------------------------------------------------------------------
+// Finding the server behind what the user typed
+// ---------------------------------------------------------------------------
+
+/// What the user typed as a URL: `https://` assumed, query and fragment dropped.
+fn parse_server_input(input: &str) -> AppResult<Url> {
+    let typed = input.trim();
+    let not_an_address = || AppError::msg(format!("“{typed}” is not a server address"));
+    let with_scheme = if typed.contains("://") {
+        typed.to_string()
+    } else {
+        format!("https://{typed}")
+    };
+    let mut url = Url::parse(&with_scheme).map_err(|_| not_an_address())?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err(not_an_address());
+    }
+    url.set_query(None);
+    url.set_fragment(None);
+    Ok(url)
+}
+
+/// Where the server root may be, closest to the typed address first: its
+/// full path, then each parent down to the bare host. A pasted page address
+/// (`/login`, `/apps/files/`, `/index.php/s/…`) thereby still finds the
+/// server, including one installed under a subfolder like `/nextcloud`.
+fn root_candidates(url: &Url) -> Vec<String> {
+    let origin = url.origin().ascii_serialization();
+    let segments: Vec<&str> = url.path().split('/').filter(|s| !s.is_empty()).collect();
+    (0..=segments.len())
+        .rev()
+        .map(|depth| match segments[..depth].join("/") {
+            path if path.is_empty() => origin.clone(),
+            path => format!("{origin}/{path}"),
+        })
+        .collect()
+}
+
+#[derive(Debug, Deserialize)]
+struct ServerStatus {
+    installed: bool,
+    #[serde(default)]
+    maintenance: bool,
+}
+
+/// Ask `root` for Nextcloud/ownCloud's `status.php`. `Ok(None)` means nothing
+/// that looks like a server answered there; `Err` means the host itself
+/// couldn't be reached. On success returns the root the request ended up at,
+/// so a redirect (say, `http://` to `https://`) is followed for good.
+async fn server_status(
+    http: &reqwest::Client,
+    root: &str,
+) -> Result<Option<(String, ServerStatus)>, reqwest::Error> {
+    let resp = http
+        .get(format!("{root}/status.php"))
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Ok(None);
+    }
+    let landed = resp.url().as_str().strip_suffix("/status.php").map(str::to_string);
+    let Ok(status) = resp.json::<ServerStatus>().await else {
+        return Ok(None);
+    };
+    Ok(Some((landed.unwrap_or_else(|| root.to_string()), status)))
+}
+
+/// The innermost cause of a request error: "dns error: …", "Connection
+/// refused", "invalid peer certificate: …", rather than reqwest's generic
+/// "error sending request for url".
+fn root_cause(e: &reqwest::Error) -> String {
+    if e.is_timeout() {
+        return "it took too long to answer".into();
+    }
+    let mut cause: &dyn std::error::Error = e;
+    while let Some(next) = cause.source() {
+        cause = next;
+    }
+    cause.to_string()
+}
+
+/// The Nextcloud/ownCloud root behind what the user typed, so a pasted page
+/// address works as well as the bare server address.
+async fn resolve_server(input: &str) -> AppResult<String> {
+    let url = parse_server_input(input)?;
+    let host = url.host_str().unwrap_or_default().to_string();
+    let http = http_client()?;
+    for root in root_candidates(&url) {
+        match server_status(&http, &root).await {
+            Ok(Some((_, status))) if status.installed && status.maintenance => {
+                return Err(AppError::msg(format!(
+                    "The server at {host} is in maintenance mode. Try again later."
+                )));
+            }
+            Ok(Some((root, status))) if status.installed => return Ok(root),
+            Ok(_) => continue,
+            Err(e) => {
+                return Err(AppError::msg(format!("Couldn't reach {host}: {}", root_cause(&e))));
+            }
+        }
+    }
+    Err(AppError::msg(format!(
+        "No Nextcloud or ownCloud server found at {}. Check the address.",
+        input.trim()
+    )))
 }
 
 // ---------------------------------------------------------------------------
@@ -146,16 +246,29 @@ struct PollSuccess {
 /// Begin Login Flow v2 against the given server.
 #[tauri::command]
 pub async fn auth_start_login(server_url: String) -> AppResult<LoginFlowInit> {
-    let server = normalize_server_url(&server_url);
+    let server = resolve_server(&server_url).await?;
     let http = http_client()?;
 
     let resp = http.post(format!("{server}/index.php/login/v2")).send().await?;
     let status = resp.status();
+    // ownCloud has no Login Flow v2: the server exists (resolve_server found
+    // it) but this endpoint doesn't.
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Err(AppError::msg(
+            "This server doesn't offer browser login. Use an app password instead.",
+        ));
+    }
     if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
-        return Err(AppError::Server { status: status.as_u16(), body });
+        return Err(AppError::Server {
+            status: status.as_u16(),
+            body: body.chars().take(300).collect(),
+        });
     }
-    let parsed: LoginV2Response = resp.json().await?;
+    let parsed: LoginV2Response = resp
+        .json()
+        .await
+        .map_err(|_| AppError::msg("The server's reply to the browser login wasn't understood"))?;
     Ok(LoginFlowInit {
         login_url: parsed.login,
         poll_token: parsed.poll.token,
@@ -219,7 +332,7 @@ pub async fn auth_add_manual(
     password: String,
     kind: ServerKind,
 ) -> AppResult<Account> {
-    let server = normalize_server_url(&server_url);
+    let server = resolve_server(&server_url).await?;
     let account = Account::new(server, username.trim().to_string(), kind);
     let client = WebDavClient::new(&account, password.clone())?;
 
@@ -289,4 +402,44 @@ pub async fn auth_remove_account(
     }
     cfg.save(&app)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_server_input, root_candidates};
+
+    fn candidates(typed: &str) -> Vec<String> {
+        root_candidates(&parse_server_input(typed).unwrap())
+    }
+
+    #[test]
+    fn bare_host_gets_https() {
+        assert_eq!(candidates("  cloud.example.com/  "), ["https://cloud.example.com"]);
+        assert_eq!(candidates("http://nas.local:8080"), ["http://nas.local:8080"]);
+    }
+
+    #[test]
+    fn pasted_page_addresses_walk_up_to_the_host() {
+        assert_eq!(
+            candidates("https://cloud.example.com/login"),
+            ["https://cloud.example.com/login", "https://cloud.example.com"]
+        );
+        assert_eq!(
+            candidates("https://example.com/nextcloud/index.php/apps/files/?dir=/Photos#top"),
+            [
+                "https://example.com/nextcloud/index.php/apps/files",
+                "https://example.com/nextcloud/index.php/apps",
+                "https://example.com/nextcloud/index.php",
+                "https://example.com/nextcloud",
+                "https://example.com",
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_what_is_not_a_web_address() {
+        assert!(parse_server_input("ftp://files.example.com").is_err());
+        assert!(parse_server_input("https://").is_err());
+        assert!(parse_server_input("not a host").is_err());
+    }
 }

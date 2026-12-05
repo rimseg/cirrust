@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.3 — 2026-12-05
+
+- **Browser login opens your browser again.** From the AppImage, "Connect"
+  said a browser window had opened, but none did: the browser was started
+  with the AppImage's bundled libraries and quit at once (Brave, for one,
+  fails on them), while the launcher still reported success. Links now open
+  through the desktop portal, so your desktop starts the browser in its own
+  environment. Without a portal, `xdg-open` runs with the bundled library
+  paths removed.
+- **"Copy link" while waiting for browser approval.** If the browser can't be
+  opened, the login screen now says so instead of claiming it did, and the
+  login completes from the copied link just the same.
+- **A wrong app password now says so.** Connecting with a wrong username or
+  app password failed silently and left the form as it was. It now shows
+  "Wrong username or app password", or whatever else went wrong.
+- **Pasted page addresses work as the server address.** Cirrust finds the
+  server behind whatever you paste, such as `cloud.example.com/login`, a
+  Files page or a share link, including servers installed in a subfolder.
+  An address that leads nowhere gets a plain message ("Couldn't reach …",
+  "No Nextcloud or ownCloud server found at …", maintenance mode) instead of
+  a page of server HTML, and browser login on an ownCloud server points you
+  to the app password.
+
 ## 0.2.2 — 2026-11-08
 
 - **Security: updated the TLS libraries behind every server connection.**
